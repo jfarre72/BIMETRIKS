@@ -722,6 +722,33 @@ export async function logRequirementHours(_prev: ActionResult | null, formData: 
   return { ok: true };
 }
 
+const reqHoursUpdateSchema = reqHoursSchema.omit({ requirement_id: true });
+
+/** Edita un registro de horas (fecha, horas, observación). Mismas reglas que la carga. */
+export async function updateRequirementTimeEntry(
+  id: string,
+  requirementId: string,
+  payload: { entry_date: string; hours: number | string; description?: string | null }
+): Promise<ActionResult> {
+  if ((await currentProfileRole()) !== "ADMIN") return NO_PERMISSION;
+  const parsed = reqHoursUpdateSchema.safeParse(payload);
+  if (!parsed.success) return { ok: false, error: parsed.error.errors[0]?.message ?? "Datos inválidos" };
+  const supabase = createClient();
+  if (await isRequirementFinal(supabase, requirementId)) {
+    return { ok: false, error: "El requerimiento está finalizado: sus horas no se modifican." };
+  }
+  const { data, error } = await supabase
+    .from("time_entries")
+    .update(parsed.data)
+    .eq("id", id)
+    .eq("requirement_id", requirementId)
+    .select("id");
+  if (error) return { ok: false, error: error.message };
+  if (!data || data.length === 0) return { ok: false, error: "No se encontró el registro de horas." };
+  revalidateHours(requirementId);
+  return { ok: true };
+}
+
 export async function deleteRequirementTimeEntry(id: string, requirementId: string) {
   if ((await currentProfileRole()) !== "ADMIN") return NO_PERMISSION;
   const supabase = createClient();

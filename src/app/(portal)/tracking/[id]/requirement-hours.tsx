@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Loader2, Clock, Trash2 } from "lucide-react";
+import { Plus, Loader2, Clock, Trash2, Pencil, Check, X } from "lucide-react";
 import { Button, Input, Label, ProgressBar, EmptyState } from "@/components/ui";
-import { logRequirementHours, deleteRequirementTimeEntry } from "@/lib/actions";
+import { logRequirementHours, deleteRequirementTimeEntry, updateRequirementTimeEntry } from "@/lib/actions";
 import { formatDate, formatHours, pct } from "@/lib/utils";
 import type { RequirementTimeEntry } from "@/lib/types";
 
@@ -24,7 +24,7 @@ export function RequirementHours({
   consumed: number;
   entries: RequirementTimeEntry[];
   statusName?: string | null;
-  /** Sólo el ADMIN carga / borra horas. */
+  /** Sólo el ADMIN carga / edita / borra horas. */
   canLog: boolean;
   /** Finalizado: las horas quedan como están (sólo lectura). */
   isFinal: boolean;
@@ -34,6 +34,40 @@ export function RequirementHours({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editable = canLog && !isFinal;
+
+  // Edición en línea de un registro.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDate, setEditDate] = useState("");
+  const [editHours, setEditHours] = useState("");
+  const [editDesc, setEditDesc] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  function startEdit(t: RequirementTimeEntry) {
+    setEditingId(t.id);
+    setEditDate(t.entry_date);
+    setEditHours(String(t.hours));
+    setEditDesc(t.description ?? "");
+    setEditError(null);
+  }
+  function cancelEdit() {
+    setEditingId(null);
+    setEditError(null);
+  }
+  async function saveEdit() {
+    if (!editingId) return;
+    setSavingEdit(true);
+    setEditError(null);
+    const res = await updateRequirementTimeEntry(editingId, requirementId, {
+      entry_date: editDate,
+      hours: editHours,
+      description: editDesc,
+    });
+    setSavingEdit(false);
+    if (!res.ok) return setEditError(res.error ?? "No se pudo guardar");
+    setEditingId(null);
+    router.refresh();
+  }
   const over = estimated > 0 && consumed > estimated;
   const remaining = Math.max(estimated - consumed, 0);
 
@@ -132,29 +166,83 @@ export function RequirementHours({
                 <th className="px-2 py-2 text-right font-medium">Horas</th>
                 <th className="px-2 py-2 font-medium">Observación</th>
                 <th className="px-2 py-2 font-medium">Cargado por</th>
-                {editable && <th className="w-8 px-2 py-2" />}
+                {editable && <th className="w-16 px-2 py-2" />}
               </tr>
             </thead>
             <tbody>
-              {entries.map((t) => (
-                <tr key={t.id} className="border-b border-line/60 last:border-0">
-                  <td className="whitespace-nowrap px-2 py-2 text-muted">{formatDate(t.entry_date + "T00:00:00")}</td>
-                  <td className="px-2 py-2 text-right tabular font-medium text-ink">{formatHours(t.hours)}</td>
-                  <td className="px-2 py-2 text-ink">{t.description || "—"}</td>
-                  <td className="whitespace-nowrap px-2 py-2 text-muted">{t.creator?.full_name || t.creator?.username || "—"}</td>
-                  {editable && (
-                    <td className="px-2 py-2 text-right">
+              {entries.map((t) =>
+                editingId === t.id ? (
+                  <tr key={t.id} className="border-b border-line/60 bg-canvas/60 last:border-0">
+                    <td className="px-2 py-2">
+                      <Input type="date" value={editDate} onChange={(e) => setEditDate(e.target.value)} className="h-9 min-w-[140px]" required />
+                    </td>
+                    <td className="px-2 py-2">
+                      <Input
+                        type="number"
+                        step="0.25"
+                        min="0.25"
+                        value={editHours}
+                        onChange={(e) => setEditHours(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") cancelEdit(); }}
+                        className="h-9 w-24 text-right"
+                        autoFocus
+                        required
+                      />
+                    </td>
+                    <td className="px-2 py-2" colSpan={2}>
+                      <Input
+                        value={editDesc}
+                        onChange={(e) => setEditDesc(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") cancelEdit(); }}
+                        placeholder="Observación"
+                        className="h-9"
+                      />
+                      {editError && <p className="mt-1 text-xs text-red-600">{editError}</p>}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-2 text-right">
                       <button
-                        onClick={() => onDelete(t.id)}
-                        className="rounded p-1 text-muted hover:bg-red-50 hover:text-red-600"
-                        aria-label="Eliminar registro"
+                        onClick={saveEdit}
+                        disabled={savingEdit}
+                        className="rounded p-1 text-brand hover:bg-brand/10"
+                        aria-label="Guardar cambios"
+                        title="Guardar"
                       >
-                        <Trash2 size={13} />
+                        {savingEdit ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                      </button>
+                      <button onClick={cancelEdit} className="rounded p-1 text-muted hover:bg-canvas hover:text-ink" aria-label="Cancelar edición" title="Cancelar">
+                        <X size={14} />
                       </button>
                     </td>
-                  )}
-                </tr>
-              ))}
+                  </tr>
+                ) : (
+                  <tr key={t.id} className="border-b border-line/60 last:border-0">
+                    <td className="whitespace-nowrap px-2 py-2 text-muted">{formatDate(t.entry_date + "T00:00:00")}</td>
+                    <td className="px-2 py-2 text-right tabular font-medium text-ink">{formatHours(t.hours)}</td>
+                    <td className="px-2 py-2 text-ink">{t.description || "—"}</td>
+                    <td className="whitespace-nowrap px-2 py-2 text-muted">{t.creator?.full_name || t.creator?.username || "—"}</td>
+                    {editable && (
+                      <td className="whitespace-nowrap px-2 py-2 text-right">
+                        <button
+                          onClick={() => startEdit(t)}
+                          className="rounded p-1 text-muted hover:bg-canvas hover:text-ink"
+                          aria-label="Editar registro"
+                          title="Editar"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          onClick={() => onDelete(t.id)}
+                          className="rounded p-1 text-muted hover:bg-red-50 hover:text-red-600"
+                          aria-label="Eliminar registro"
+                          title="Eliminar"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                )
+              )}
             </tbody>
             <tfoot>
               <tr className="text-sm font-semibold text-ink">
