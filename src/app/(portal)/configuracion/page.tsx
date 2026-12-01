@@ -1,14 +1,20 @@
 import { createClient } from "@/lib/supabase/server";
 import { getActiveProject, listProjects } from "@/lib/project";
 import { requireStaff } from "@/lib/auth";
+import { listPortalUsers } from "@/lib/user-actions";
 import { ConfigClient, type CatalogRow, type WorkLogRow } from "./config-client";
 
 export const dynamic = "force-dynamic";
 
 export default async function ConfiguracionPage() {
-  await requireStaff();
+  const profile = await requireStaff();
+  const isAdmin = profile.role === "ADMIN";
   const supabase = createClient();
-  const [active, projects] = await Promise.all([getActiveProject(), listProjects()]);
+  const [active, projects, usersData] = await Promise.all([
+    getActiveProject(),
+    listProjects(),
+    isAdmin ? listPortalUsers() : Promise.resolve(null),
+  ]);
   const PROJECT_ID = active.id;
   const [areas, statuses, priorities, types, people, dashboards, workLogs] = await Promise.all([
     supabase.from("areas").select("id,name,sort_order").eq("project_id", PROJECT_ID).order("sort_order"),
@@ -54,6 +60,11 @@ export default async function ConfiguracionPage() {
       clientName={active.clientName}
       projects={projects}
       activeProjectId={active.id}
+      admin={
+        usersData
+          ? { ...usersData, currentUserId: profile.id, isSuperAdmin: !!profile.is_super_admin }
+          : null
+      }
     />
   );
 }

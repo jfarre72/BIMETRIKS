@@ -129,6 +129,8 @@ export interface CurrentProfile {
   username: string;
   full_name: string | null;
   role: "ADMIN" | "CONSULTANT" | "CLIENT";
+  client_id: string | null;
+  is_super_admin: boolean;
 }
 
 /** Perfil del usuario autenticado (con su rol). null si no hay sesión. */
@@ -138,7 +140,7 @@ export async function getCurrentProfile(): Promise<CurrentProfile | null> {
   if (!user) return null;
   const { data } = await supabase
     .from("profiles")
-    .select("id,username,full_name,role")
+    .select("id,username,full_name,role,client_id,is_super_admin")
     .eq("id", user.id)
     .single();
   return (data as any) ?? null;
