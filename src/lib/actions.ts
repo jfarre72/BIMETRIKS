@@ -664,7 +664,8 @@ export async function quickLogHours(
 }
 
 // ---------------------------------------------------------------------------
-// Registro de horas por requerimiento — sólo ADMIN.
+// Registro de horas por requerimiento — staff (ADMIN / CONSULTANT).
+// El ADMIN edita / borra cualquier registro; el CONSULTANT sólo los suyos.
 // Se cargan a medida que se trabaja (fecha, horas, observación) y se suman a
 // las horas utilizadas. Los requerimientos finalizados quedan como están.
 // ---------------------------------------------------------------------------
@@ -685,6 +686,30 @@ async function isRequirementFinal(supabase: ReturnType<typeof createClient>, req
   return !!(data as any)?.status?.is_final;
 }
 
+/**
+ * ¿El usuario actual puede editar / borrar este registro de horas?
+ * ADMIN: cualquiera. CONSULTANT: sólo los que cargó él. CLIENT: ninguno.
+ */
+async function canManageTimeEntry(
+  supabase: ReturnType<typeof createClient>,
+  id: string,
+  requirementId: string
+): Promise<ActionResult | null> {
+  const role = await currentProfileRole();
+  if (role !== "ADMIN" && role !== "CONSULTANT") return NO_PERMISSION;
+  const { data } = await supabase
+    .from("time_entries")
+    .select("created_by")
+    .eq("id", id)
+    .eq("requirement_id", requirementId)
+    .maybeSingle();
+  if (!data) return { ok: false, error: "No se encontró el registro de horas." };
+  if (role === "CONSULTANT" && (data as any).created_by !== (await currentProfileId())) {
+    return { ok: false, error: "Sólo podés modificar las horas que cargaste vos." };
+  }
+  return null;
+}
+
 function revalidateHours(requirementId: string) {
   revalidatePath(`/tracking/${requirementId}`);
   revalidatePath("/tracking");
@@ -696,7 +721,8 @@ function revalidateHours(requirementId: string) {
 }
 
 export async function logRequirementHours(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
-  if ((await currentProfileRole()) !== "ADMIN") return NO_PERMISSION;
+  const role = await currentProfileRole();
+  if (role !== "ADMIN" && role !== "CONSULTANT") return NO_PERMISSION;
   const parsed = reqHoursSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { ok: false, error: parsed.error.errors[0]?.message ?? "Datos inválidos" };
   const supabase = createClient();
@@ -730,10 +756,11 @@ export async function updateRequirementTimeEntry(
   requirementId: string,
   payload: { entry_date: string; hours: number | string; description?: string | null }
 ): Promise<ActionResult> {
-  if ((await currentProfileRole()) !== "ADMIN") return NO_PERMISSION;
   const parsed = reqHoursUpdateSchema.safeParse(payload);
   if (!parsed.success) return { ok: false, error: parsed.error.errors[0]?.message ?? "Datos inválidos" };
   const supabase = createClient();
+  const denied = await canManageTimeEntry(supabase, id, requirementId);
+  if (denied) return denied;
   if (await isRequirementFinal(supabase, requirementId)) {
     return { ok: false, error: "El requerimiento está finalizado: sus horas no se modifican." };
   }
@@ -750,8 +777,9 @@ export async function updateRequirementTimeEntry(
 }
 
 export async function deleteRequirementTimeEntry(id: string, requirementId: string) {
-  if ((await currentProfileRole()) !== "ADMIN") return NO_PERMISSION;
   const supabase = createClient();
+  const denied = await canManageTimeEntry(supabase, id, requirementId);
+  if (denied) return denied;
   if (await isRequirementFinal(supabase, requirementId)) {
     return { ok: false, error: "El requerimiento está finalizado: sus horas no se modifican." };
   }

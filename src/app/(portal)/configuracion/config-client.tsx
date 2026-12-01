@@ -214,6 +214,7 @@ const DEFINITIONS: { title: string; rules: string[] }[] = [
     rules: [
       "El consumo se imputa FIFO: primero se agota el bloque de horas contratadas más antiguo.",
       "En el backlog, la columna «Util.» son las horas utilizadas (consumidas).",
+      "Horas de un requerimiento (ficha de Tracking): las cargan ADMIN y CONSULTANT. El ADMIN edita / borra cualquier registro; el CONSULTANT sólo los que cargó él. Con el requerimiento finalizado no se modifican.",
       "«Horas registrables» (Configuración) es un registro interno de horas trabajadas que pueden no trasladarse al cliente; no impacta en el consumo de horas contratadas. Se marca si se facturaron o no.",
     ],
   },

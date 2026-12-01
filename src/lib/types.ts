@@ -111,6 +111,7 @@ export interface RequirementTimeEntry {
   hours: number;
   description: string | null;
   created_at: string;
+  created_by: string | null;
   creator?: { full_name: string | null; username: string | null } | null;
 }
 

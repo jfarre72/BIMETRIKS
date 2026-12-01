@@ -17,6 +17,8 @@ export function RequirementHours({
   entries,
   statusName,
   canLog,
+  isAdmin,
+  currentUserId,
   isFinal,
 }: {
   requirementId: string;
@@ -24,8 +26,11 @@ export function RequirementHours({
   consumed: number;
   entries: RequirementTimeEntry[];
   statusName?: string | null;
-  /** Sólo el ADMIN carga / edita / borra horas. */
+  /** Staff (ADMIN / CONSULTANT) carga horas. */
   canLog: boolean;
+  /** ADMIN edita / borra cualquier registro; el CONSULTANT sólo los suyos. */
+  isAdmin: boolean;
+  currentUserId: string | null;
   /** Finalizado: las horas quedan como están (sólo lectura). */
   isFinal: boolean;
 }) {
@@ -34,6 +39,7 @@ export function RequirementHours({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editable = canLog && !isFinal;
+  const canEditEntry = (t: RequirementTimeEntry) => editable && (isAdmin || (!!currentUserId && t.created_by === currentUserId));
 
   // Edición en línea de un registro.
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -222,6 +228,7 @@ export function RequirementHours({
                     <td className="whitespace-nowrap px-2 py-2 text-muted">{t.creator?.full_name || t.creator?.username || "—"}</td>
                     {editable && (
                       <td className="whitespace-nowrap px-2 py-2 text-right">
+                        {canEditEntry(t) && (<>
                         <button
                           onClick={() => startEdit(t)}
                           className="rounded p-1 text-muted hover:bg-canvas hover:text-ink"
@@ -238,6 +245,7 @@ export function RequirementHours({
                         >
                           <Trash2 size={13} />
                         </button>
+                        </>)}
                       </td>
                     )}
                   </tr>

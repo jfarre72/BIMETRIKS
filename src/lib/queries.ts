@@ -104,7 +104,7 @@ export async function getRequirementTimeEntries(reqId: string): Promise<Requirem
   const supabase = createClient();
   const { data } = await supabase
     .from("time_entries")
-    .select("id,entry_date,hours,description,created_at,creator:profiles(full_name,username)")
+    .select("id,entry_date,hours,description,created_at,created_by,creator:profiles(full_name,username)")
     .eq("requirement_id", reqId)
     .order("entry_date", { ascending: false })
     .order("created_at", { ascending: false });
