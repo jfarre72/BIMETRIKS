@@ -112,7 +112,9 @@ export default async function RequirementDetailPage({
             consumed={Number(requirement.consumed_hours ?? 0)}
             entries={timeEntries}
             statusName={requirement.status?.name}
-            canLog={isAdmin}
+            canLog={canManage}
+            isAdmin={isAdmin}
+            currentUserId={profile?.id ?? null}
             isFinal={isFinal}
           />
         </CardBody>
