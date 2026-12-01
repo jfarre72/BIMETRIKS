@@ -7,7 +7,7 @@ import { Button, Card, CardBody, Input, Label, Badge, Select } from "@/component
 import { Modal } from "@/components/ui/sheet";
 import {
   createPortalUser,
-  setUserClients,
+  updatePortalUser,
   resetUserPassword,
   type ManagedClient,
   type PortalRole,
@@ -56,6 +56,7 @@ export function UsersManager({
 
   // Edición de clientes / contraseña
   const [editing, setEditing] = useState<PortalUser | null>(null);
+  const [editName, setEditName] = useState("");
   const [pwdUser, setPwdUser] = useState<PortalUser | null>(null);
   const [newPwd, setNewPwd] = useState("");
 
@@ -73,6 +74,7 @@ export function UsersManager({
   }
   function openEdit(u: PortalUser) {
     setEditing(u);
+    setEditName(u.full_name || u.username);
     setSelected(u.clientIds.filter((id) => clientName.has(id)));
     setError(null);
   }
@@ -96,7 +98,7 @@ export function UsersManager({
     e.preventDefault();
     if (!editing) return;
     setSaving(true); setError(null);
-    const res = await setUserClients(editing.id, selected);
+    const res = await updatePortalUser(editing.id, { fullName: editName, clientIds: selected });
     setSaving(false);
     if (!res.ok) return setError(res.error ?? "No se pudo guardar");
     setEditing(null);
@@ -113,7 +115,8 @@ export function UsersManager({
     setPwdUser(null);
   }
 
-  const roleOptions: PortalRole[] = ["CONSULTANT", "CLIENT", "ADMIN"];
+  // Los ADMIN se crean desde «Administradores» (sólo super-admin).
+  const roleOptions: PortalRole[] = ["CONSULTANT", "CLIENT"];
 
   const ClientPicker = ({ single }: { single: boolean }) => (
     <div>
@@ -191,7 +194,7 @@ export function UsersManager({
                   <td className="whitespace-nowrap px-2 py-2.5 text-right">
                     {canManage(u) && (
                       <>
-                        <button onClick={() => openEdit(u)} title="Clientes con acceso" className="rounded-lg p-1.5 text-muted hover:bg-canvas hover:text-ink"><Pencil size={15} /></button>
+                        <button onClick={() => openEdit(u)} title="Editar usuario" className="rounded-lg p-1.5 text-muted hover:bg-canvas hover:text-ink"><Pencil size={15} /></button>
                         <button onClick={() => openPwd(u)} title="Cambiar contraseña" className="rounded-lg p-1.5 text-muted hover:bg-canvas hover:text-ink"><KeyRound size={15} /></button>
                       </>
                     )}
@@ -231,10 +234,15 @@ export function UsersManager({
           </form>
         </Modal>
 
-        {/* Clientes con acceso */}
-        <Modal open={!!editing} onClose={() => setEditing(null)} title={`Acceso de ${editing?.full_name || editing?.username || ""}`}>
+        {/* Editar usuario */}
+        <Modal open={!!editing} onClose={() => setEditing(null)} title={`Editar @${editing?.username ?? ""}`}>
           {editing && (
             <form onSubmit={submitEdit} className="space-y-3">
+              <div><Label>Nombre completo</Label><Input value={editName} onChange={(e) => setEditName(e.target.value)} required /></div>
+              <div>
+                <Label>Rol</Label>
+                <p className="text-sm text-ink">{ROLE_INFO[editing.role].label}</p>
+              </div>
               <ClientPicker single={editing.role === "CLIENT"} />
               {editing.clientIds.some((id) => !clientName.has(id)) && (
                 <p className="text-xs text-muted">También tiene acceso a clientes que no administrás; esos no se modifican.</p>

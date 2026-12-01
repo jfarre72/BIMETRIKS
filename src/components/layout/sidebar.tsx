@@ -113,15 +113,23 @@ export function Sidebar({
         </nav>
 
         <div className="border-t border-navy-800 p-3">
-          <div className="flex items-center gap-3 rounded-xl px-3 py-2">
+          <Link
+            href="/perfil"
+            onClick={() => setOpen(false)}
+            title="Mi perfil"
+            className={cn(
+              "flex items-center gap-3 rounded-xl px-3 py-2 transition-colors hover:bg-white/5",
+              isActive("/perfil") && "bg-brand/15"
+            )}
+          >
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand/20 text-sm font-semibold text-sky">
               {user.name.slice(0, 1).toUpperCase()}
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-white">{user.name}</p>
-              <p className="truncate text-xs text-white/50">@{user.username}</p>
+              <p className="truncate text-xs text-white/50">@{user.username} · Mi perfil</p>
             </div>
-          </div>
+          </Link>
           <form action={signOut}>
             <button
               type="submit"

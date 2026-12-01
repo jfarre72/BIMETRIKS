@@ -78,7 +78,7 @@ export default async function SprintDetailPage({ params }: { params: { id: strin
                   {requirements.map((r) => (
                     <tr key={r.id} className="border-b border-line last:border-0 hover:bg-canvas/50">
                       <td className="py-2.5 pr-3 font-mono text-xs font-semibold text-brand">
-                        <Link href={`/tracking/${r.id}`} className="hover:underline">{r.code}</Link>
+                        <Link href={`/tracking/${r.id}?from=sprint-${sprint.id}`} className="hover:underline">{r.code}</Link>
                       </td>
                       <td className="px-3 py-2.5 font-medium text-ink"><span className="inline-flex flex-wrap items-center gap-1.5">{r.title} <MeetingTag kind={r.kind} /></span></td>
                       <td className="px-3 py-2.5"><PriorityBadge priority={r.priority} /></td>
