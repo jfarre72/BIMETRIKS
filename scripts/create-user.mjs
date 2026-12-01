@@ -14,9 +14,15 @@
  *   SUPABASE_SERVICE_ROLE_KEY            (service role, NUNCA en el cliente)
  *   NEXT_PUBLIC_INTERNAL_EMAIL_DOMAIN    (opcional, default bimetriks.local)
  *
- * Para el rol CLIENT, el perfil queda ligado al cliente indicado con
- * --cliente (por nombre, sin distinguir mayúsculas). Sólo verá ese cliente.
- * Si hay un único cliente cargado, --cliente es opcional.
+ * --cliente (por nombre, sin distinguir mayúsculas):
+ *   - CLIENT: el perfil queda ligado a ese cliente; sólo verá ése. Si hay un
+ *     único cliente cargado, es opcional.
+ *   - ADMIN / CONSULTANT: queda con acceso (miembro) a ese cliente. Se puede
+ *     repetir --cliente para varios. Sin --cliente no ve ningún cliente
+ *     (después se le da acceso desde Configuración → Usuarios).
+ *
+ * Desde el portal (Configuración → Usuarios) un ADMIN puede hacer lo mismo
+ * sin usar la terminal.
  */
 import { createClient } from "@supabase/supabase-js";
 
@@ -25,9 +31,12 @@ const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const domain = process.env.NEXT_PUBLIC_INTERNAL_EMAIL_DOMAIN ?? "bimetriks.local";
 
 const argv = process.argv.slice(2);
-const clientFlag = argv.indexOf("--cliente");
-const clientArg = clientFlag >= 0 ? argv[clientFlag + 1] : null;
-if (clientFlag >= 0) argv.splice(clientFlag, 2);
+const clientArgs = [];
+for (let i = argv.indexOf("--cliente"); i >= 0; i = argv.indexOf("--cliente")) {
+  if (argv[i + 1]) clientArgs.push(argv[i + 1]);
+  argv.splice(i, 2);
+}
+const clientArg = clientArgs[0] ?? null;
 const [username, password, roleArg, ...nameParts] = argv;
 const role = (roleArg ?? "").toUpperCase();
 const fullName = nameParts.join(" ") || username;
@@ -46,14 +55,29 @@ if (!username || !password || !VALID_ROLES.includes(role)) {
 const email = `${username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "")}@${domain}`;
 const supabase = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
 
+const { data: allClients } = await supabase.from("clients").select("id,name").order("created_at", { ascending: true });
+const all = allClients ?? [];
+const findClient = (name) => all.find((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase()) ?? null;
+
+// Staff: clientes a los que tendrá acceso (client_members).
+const memberClients = [];
+if (role !== "CLIENT") {
+  for (const name of clientArgs) {
+    const c = findClient(name);
+    if (!c) {
+      console.error(`No existe el cliente "${name}". Clientes cargados: ${all.map((x) => x.name).join(", ") || "(ninguno)"}`);
+      process.exit(1);
+    }
+    memberClients.push(c);
+  }
+}
+
 // Para CLIENT, ligamos el perfil al cliente indicado con --cliente.
 let clientId = null;
 if (role === "CLIENT") {
-  const { data: clients } = await supabase.from("clients").select("id,name").order("created_at", { ascending: true });
-  const all = clients ?? [];
   let client = null;
   if (clientArg) {
-    client = all.find((c) => c.name.trim().toLowerCase() === clientArg.trim().toLowerCase()) ?? null;
+    client = findClient(clientArg);
     if (!client) {
       console.error(`No existe el cliente "${clientArg}". Clientes cargados: ${all.map((c) => c.name).join(", ") || "(ninguno)"}`);
       process.exit(1);
@@ -92,6 +116,17 @@ const { error: profileError } = await supabase.from("profiles").upsert({
 if (profileError) {
   console.error("Usuario creado pero falló el perfil:", profileError.message);
   process.exit(1);
+}
+
+if (memberClients.length) {
+  const { error: memberError } = await supabase
+    .from("client_members")
+    .insert(memberClients.map((c) => ({ client_id: c.id, user_id: userId })));
+  if (memberError) {
+    console.error("Usuario creado pero falló la asignación de clientes:", memberError.message);
+    process.exit(1);
+  }
+  console.log(`→ Acceso a: ${memberClients.map((c) => c.name).join(", ")}.`);
 }
 
 console.log(`✓ Usuario "${username}" creado con rol ${role} (email interno ${email}).`);

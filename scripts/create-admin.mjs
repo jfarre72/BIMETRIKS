@@ -43,11 +43,18 @@ if (error) {
 }
 
 const userId = data.user.id;
+// El primer admin queda como super-admin (ve y administra todos los clientes).
+const { count: supers } = await supabase
+  .from("profiles")
+  .select("id", { count: "exact", head: true })
+  .eq("is_super_admin", true);
+const isSuper = (supers ?? 0) === 0;
 const { error: profileError } = await supabase.from("profiles").upsert({
   id: userId,
   username,
   full_name: fullName,
   role: "ADMIN",
+  is_super_admin: isSuper,
 });
 
 if (profileError) {
@@ -55,4 +62,4 @@ if (profileError) {
   process.exit(1);
 }
 
-console.log(`✓ Admin creado: usuario "${username}" (email interno ${email})`);
+console.log(`✓ Admin creado: usuario "${username}" (email interno ${email})${isSuper ? " · super-admin" : ""}`);

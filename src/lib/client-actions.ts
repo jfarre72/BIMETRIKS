@@ -28,12 +28,13 @@ export async function setActiveProject(projectId: string): Promise<ClientActionR
 }
 
 /**
- * Staff: alta de cliente + proyecto (copia estados/prioridades/tipos del
- * primer proyecto). Deja seleccionado el cliente nuevo.
+ * ADMIN: alta de cliente + proyecto (copia estados/prioridades/tipos del
+ * primer proyecto). Quien lo crea queda como miembro (lo administra) y lo deja
+ * seleccionado.
  */
 export async function createClientProject(payload: { clientName: string; projectName?: string }): Promise<ClientActionResult> {
   const profile = await getCurrentProfile();
-  if (!profile || !isStaffRole(profile.role)) return { ok: false, error: "Sin permisos" };
+  if (!profile || profile.role !== "ADMIN") return { ok: false, error: "Sólo un ADMIN puede dar de alta clientes" };
   const clientName = payload.clientName?.trim();
   if (!clientName) return { ok: false, error: "El nombre del cliente es obligatorio" };
   const supabase = createClient();

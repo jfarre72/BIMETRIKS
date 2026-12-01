@@ -10,6 +10,8 @@ import { Modal } from "@/components/ui/sheet";
 import { upsertCatalogItem, deleteCatalogItem, moveCatalogItem, type CatalogKind } from "@/lib/catalog-actions";
 import { upsertPerson, deletePerson, upsertWorkLog, toggleWorkLogInvoiced, deleteWorkLog } from "@/lib/actions";
 import { createClientProject } from "@/lib/client-actions";
+import type { ManagedClient, PortalUser } from "@/lib/user-actions";
+import { UsersManager } from "./users-manager";
 import type { ProjectOption } from "@/lib/project";
 import { createClient } from "@/lib/supabase/client";
 import { formatHours } from "@/lib/utils";
@@ -40,7 +42,14 @@ export type WorkLogRow = {
 };
 
 type Data = Record<CatalogKind, CatalogRow[]>;
-type View = "people" | "work_logs" | "clients" | "definitions" | CatalogKind;
+type View = "people" | "work_logs" | "clients" | "users" | "definitions" | CatalogKind;
+
+export type AdminData = {
+  users: PortalUser[];
+  clients: ManagedClient[];
+  currentUserId: string;
+  isSuperAdmin: boolean;
+};
 
 const CATALOG_TABS: { key: CatalogKind; label: string; hasColor: boolean; ordered: boolean }[] = [
   { key: "req_statuses", label: "Estados", hasColor: true, ordered: true },
@@ -57,6 +66,7 @@ export function ConfigClient({
   clientName,
   projects,
   activeProjectId,
+  admin,
 }: {
   data: Data;
   people: PersonRow[];
@@ -64,6 +74,8 @@ export function ConfigClient({
   clientName: string;
   projects: ProjectOption[];
   activeProjectId: string;
+  /** Sólo ADMIN: usuarios y clientes que administra. */
+  admin: AdminData | null;
 }) {
   const router = useRouter();
   const [view, setView] = useState<View>("people");
@@ -75,7 +87,8 @@ export function ConfigClient({
   const isDefinitions = view === "definitions";
   const isWorkLogs = view === "work_logs";
   const isClients = view === "clients";
-  const isCatalog = !isPeople && !isDefinitions && !isWorkLogs && !isClients;
+  const isUsers = view === "users";
+  const isCatalog = !isPeople && !isDefinitions && !isWorkLogs && !isClients && !isUsers;
   const tab = view as CatalogKind;
   const active = isCatalog ? CATALOG_TABS.find((t) => t.key === tab) : undefined;
   const rows = isCatalog ? data[tab] : [];
@@ -98,7 +111,7 @@ export function ConfigClient({
     <div>
       <PageHeader
         title="Configuración"
-        subtitle={`Cliente: ${clientName} · Responsables, horas registrables, catálogos y clientes`}
+        subtitle={`Cliente: ${clientName} · Responsables, horas registrables, catálogos, clientes${admin ? " y usuarios" : ""}`}
         actions={
           isCatalog && <Button onClick={() => { setEditing(null); setFormOpen(true); }}><Plus size={16} /> Nuevo</Button>
         }
@@ -112,6 +125,7 @@ export function ConfigClient({
         ))}
         <TabBtn active={isWorkLogs} onClick={() => setView("work_logs")}>Horas registrables</TabBtn>
         <TabBtn active={isClients} onClick={() => setView("clients")}>Clientes</TabBtn>
+        {admin && <TabBtn active={isUsers} onClick={() => setView("users")}>Usuarios</TabBtn>}
         <TabBtn active={isDefinitions} onClick={() => setView("definitions")}>Definiciones</TabBtn>
       </div>
 
@@ -120,7 +134,9 @@ export function ConfigClient({
       ) : isWorkLogs ? (
         <WorkLogsManager logs={workLogs} />
       ) : isClients ? (
-        <ClientsManager projects={projects} activeProjectId={activeProjectId} />
+        <ClientsManager projects={projects} activeProjectId={activeProjectId} admin={admin} />
+      ) : isUsers && admin ? (
+        <UsersManager users={admin.users} clients={admin.clients} currentUserId={admin.currentUserId} isSuperAdmin={admin.isSuperAdmin} />
       ) : isDefinitions ? (
         <DefinitionsPanel />
       ) : (
@@ -199,9 +215,11 @@ const DEFINITIONS: { title: string; rules: string[] }[] = [
   {
     title: "Perfiles y accesos",
     rules: [
-      "Staff (ADMIN / CONSULTANT, BiMetriks): acceso total a todas las secciones.",
+      "Super-admin: ve y administra todos los clientes y usuarios.",
+      "ADMIN: ve sólo los clientes a los que tiene acceso. Crea clientes (queda con acceso) y, en «Usuarios», crea usuarios y les da acceso a SUS clientes.",
+      "CONSULTANT: acceso total a las secciones, pero sólo de los clientes asignados. No crea clientes ni usuarios.",
       "Cliente (CLIENT): sólo VE Inicio, Tareas, Backlog, Sprints, Tracking y Horas, y únicamente de SU cliente.",
-      "Staff elige qué cliente ver con el filtro «Cliente» del menú lateral; todas las secciones muestran ese cliente.",
+      "ADMIN / CONSULTANT eligen qué cliente ver con el filtro «Cliente» del menú lateral (sólo aparecen los suyos); todas las secciones muestran ese cliente.",
       "El cliente NO accede a Facturación, Reportería, Documentación ni Configuración.",
       "El cliente sólo puede crear requerimientos; no puede editarlos ni priorizarlos.",
     ],
@@ -357,7 +375,24 @@ function PeopleManager({ people, clientName }: { people: PersonRow[]; clientName
   );
 }
 
-function ClientsManager({ projects, activeProjectId }: { projects: ProjectOption[]; activeProjectId: string }) {
+function ClientsManager({
+  projects,
+  activeProjectId,
+  admin,
+}: {
+  projects: ProjectOption[];
+  activeProjectId: string;
+  admin: AdminData | null;
+}) {
+  // Usuarios con acceso a cada cliente (sólo lo ve el ADMIN).
+  const usersByClient = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const u of admin?.users ?? []) {
+      if (u.is_super_admin) continue;
+      for (const id of u.clientIds) map.set(id, [...(map.get(id) ?? []), u.full_name || u.username]);
+    }
+    return map;
+  }, [admin]);
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [clientName, setClientName] = useState("");
@@ -383,10 +418,11 @@ function ClientsManager({ projects, activeProjectId }: { projects: ProjectOption
       <CardBody>
         <div className="mb-3 flex items-center justify-between gap-3">
           <p className="text-sm text-muted">
-            Clientes del portal. Se elige cuál ver con el filtro «Cliente» del menú lateral. Un cliente nuevo arranca
-            con los estados, prioridades y tipos del primer cliente; áreas, dashboards y responsables se cargan aparte.
+            Clientes a los que tenés acceso. Se elige cuál ver con el filtro «Cliente» del menú lateral. Un cliente
+            nuevo arranca con los estados, prioridades y tipos del primer cliente; áreas, dashboards y responsables se
+            cargan aparte. Quien crea un cliente lo administra y le da acceso a otros usuarios desde «Usuarios».
           </p>
-          <Button size="sm" onClick={openNew}><Plus size={15} /> Nuevo cliente</Button>
+          {admin && <Button size="sm" onClick={openNew}><Plus size={15} /> Nuevo cliente</Button>}
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -394,6 +430,7 @@ function ClientsManager({ projects, activeProjectId }: { projects: ProjectOption
               <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
                 <th className="px-2 py-2">Cliente</th>
                 <th className="px-2 py-2">Proyecto</th>
+                {admin && <th className="px-2 py-2">Usuarios con acceso</th>}
                 <th className="w-28 px-2 py-2"></th>
               </tr>
             </thead>
@@ -402,6 +439,11 @@ function ClientsManager({ projects, activeProjectId }: { projects: ProjectOption
                 <tr key={p.id} className="border-b border-line last:border-0">
                   <td className="px-2 py-2.5 font-medium text-ink">{p.clientName}</td>
                   <td className="px-2 py-2.5 text-muted">{p.name}</td>
+                  {admin && (
+                    <td className="px-2 py-2.5 text-muted">
+                      {(usersByClient.get(p.clientId) ?? []).join(", ") || "—"}
+                    </td>
+                  )}
                   <td className="px-2 py-2.5 text-right">{p.id === activeProjectId && <Badge color="#1E5EFF">activo</Badge>}</td>
                 </tr>
               ))}
