@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useSessionState } from "@/lib/use-session-state";
 import { Plus, Search, X, Users } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button, Card, Input, Select } from "@/components/ui";
@@ -8,6 +9,9 @@ import { BacklogBoard } from "@/components/backlog/backlog-board";
 import type { Catalogs, Requirement, Sprint } from "@/lib/types";
 import { RequirementForm } from "./requirement-form";
 import type { RequirementKind } from "@/lib/requirement-kind";
+
+type BacklogFilters = { q: string; area: string; status: string; priority: string; type: string };
+const EMPTY_FILTERS: BacklogFilters = { q: "", area: "", status: "", priority: "", type: "" };
 
 export function BacklogClient({
   requirements,
@@ -31,11 +35,24 @@ export function BacklogClient({
   // con el servidor cuando llega el refresh.
   const [localReqs, setLocalReqs] = useState<Requirement[]>(requirements);
   useEffect(() => setLocalReqs(requirements), [requirements]);
-  const [q, setQ] = useState("");
-  const [area, setArea] = useState("");
-  const [status, setStatus] = useState("");
-  const [priority, setPriority] = useState("");
-  const [type, setType] = useState("");
+  // Filtros persistidos en la pestaña: al volver de una ficha de Tracking se
+  // conservan. Se descartan ids que no existen en el cliente actual.
+  const [filters, setFilters] = useSessionState<BacklogFilters>("bmk:backlog:filters", EMPTY_FILTERS, (f) => {
+    const has = (list: { id: string }[], id: string) => !id || list.some((x) => x.id === id);
+    return {
+      q: typeof f?.q === "string" ? f.q : "",
+      area: has(catalogs.areas, f?.area ?? "") ? f?.area ?? "" : "",
+      status: has(catalogs.statuses, f?.status ?? "") ? f?.status ?? "" : "",
+      priority: has(catalogs.priorities, f?.priority ?? "") ? f?.priority ?? "" : "",
+      type: has(catalogs.types, f?.type ?? "") ? f?.type ?? "" : "",
+    };
+  });
+  const { q, area, status, priority, type } = filters;
+  const setQ = (v: string) => setFilters((f) => ({ ...f, q: v }));
+  const setArea = (v: string) => setFilters((f) => ({ ...f, area: v }));
+  const setStatus = (v: string) => setFilters((f) => ({ ...f, status: v }));
+  const setPriority = (v: string) => setFilters((f) => ({ ...f, priority: v }));
+  const setType = (v: string) => setFilters((f) => ({ ...f, type: v }));
 
   const hasFilters = q || area || status || priority || type;
 
@@ -105,7 +122,7 @@ export function BacklogClient({
         </div>
         {hasFilters && (
           <button
-            onClick={() => { setQ(""); setArea(""); setStatus(""); setPriority(""); setType(""); }}
+            onClick={() => setFilters(EMPTY_FILTERS)}
             className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
           >
             <X size={13} /> Limpiar filtros

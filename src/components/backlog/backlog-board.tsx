@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useSessionState } from "@/lib/use-session-state";
 import {
   DndContext,
   DragOverlay,
@@ -62,13 +63,19 @@ export function BacklogBoard({
   }, [requirements, groupOrder]);
 
   // Abrir por defecto: último sprint activo + "Sin asignar". Resto plegado.
-  const [expanded, setExpanded] = useState<Set<string>>(() => {
-    const lastActive = [...sprints].reverse().find((s) => s.status === "Activo");
-    const open = new Set<string>([UNASSIGNED]);
-    if (lastActive) open.add(lastActive.id);
-    else if (sprints.length) open.add(sprints[sprints.length - 1].id);
-    return open;
-  });
+  // Se persiste en la pestaña para conservarlo al volver de Tracking.
+  const [expandedList, setExpandedList] = useSessionState<string[]>(
+    "bmk:backlog:expanded",
+    () => {
+      const lastActive = [...sprints].reverse().find((s) => s.status === "Activo");
+      const open = [UNASSIGNED];
+      if (lastActive) open.push(lastActive.id);
+      else if (sprints.length) open.push(sprints[sprints.length - 1].id);
+      return open;
+    },
+    (stored) => (Array.isArray(stored) && stored.some((id) => groupOrder.includes(id)) ? stored : null)
+  );
+  const expanded = useMemo(() => new Set(expandedList), [expandedList]);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
@@ -91,10 +98,10 @@ export function BacklogBoard({
   }
 
   function toggle(gid: string) {
-    setExpanded((prev) => {
+    setExpandedList((prev) => {
       const next = new Set(prev);
       next.has(gid) ? next.delete(gid) : next.add(gid);
-      return next;
+      return [...next];
     });
   }
 
@@ -185,7 +192,7 @@ export function BacklogBoard({
               onToggle={() => toggle(gid)}
               onEdit={onEdit}
               onDelete={onDelete}
-              onOpen={(id) => router.push(`/tracking/${id}`)}
+              onOpen={(id) => router.push(`/tracking/${id}?from=backlog`)}
               onPatch={patchReq}
               sprintHref={isUnassigned ? undefined : `/sprints/${gid}`}
             />

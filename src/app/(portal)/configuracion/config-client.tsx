@@ -12,6 +12,7 @@ import { upsertPerson, deletePerson, upsertWorkLog, toggleWorkLogInvoiced, delet
 import { createClientProject } from "@/lib/client-actions";
 import type { ManagedClient, PortalUser } from "@/lib/user-actions";
 import { UsersManager } from "./users-manager";
+import { AdminsManager } from "./admins-manager";
 import type { ProjectOption } from "@/lib/project";
 import { createClient } from "@/lib/supabase/client";
 import { formatHours } from "@/lib/utils";
@@ -42,7 +43,7 @@ export type WorkLogRow = {
 };
 
 type Data = Record<CatalogKind, CatalogRow[]>;
-type View = "people" | "work_logs" | "clients" | "users" | "definitions" | CatalogKind;
+type View = "people" | "work_logs" | "clients" | "users" | "admins" | "definitions" | CatalogKind;
 
 export type AdminData = {
   users: PortalUser[];
@@ -88,7 +89,8 @@ export function ConfigClient({
   const isWorkLogs = view === "work_logs";
   const isClients = view === "clients";
   const isUsers = view === "users";
-  const isCatalog = !isPeople && !isDefinitions && !isWorkLogs && !isClients && !isUsers;
+  const isAdmins = view === "admins";
+  const isCatalog = !isPeople && !isDefinitions && !isWorkLogs && !isClients && !isUsers && !isAdmins;
   const tab = view as CatalogKind;
   const active = isCatalog ? CATALOG_TABS.find((t) => t.key === tab) : undefined;
   const rows = isCatalog ? data[tab] : [];
@@ -126,6 +128,7 @@ export function ConfigClient({
         <TabBtn active={isWorkLogs} onClick={() => setView("work_logs")}>Horas registrables</TabBtn>
         <TabBtn active={isClients} onClick={() => setView("clients")}>Clientes</TabBtn>
         {admin && <TabBtn active={isUsers} onClick={() => setView("users")}>Usuarios</TabBtn>}
+        {admin?.isSuperAdmin && <TabBtn active={isAdmins} onClick={() => setView("admins")}>Administradores</TabBtn>}
         <TabBtn active={isDefinitions} onClick={() => setView("definitions")}>Definiciones</TabBtn>
       </div>
 
@@ -137,6 +140,8 @@ export function ConfigClient({
         <ClientsManager projects={projects} activeProjectId={activeProjectId} admin={admin} />
       ) : isUsers && admin ? (
         <UsersManager users={admin.users} clients={admin.clients} currentUserId={admin.currentUserId} isSuperAdmin={admin.isSuperAdmin} />
+      ) : isAdmins && admin?.isSuperAdmin ? (
+        <AdminsManager users={admin.users} clients={admin.clients} />
       ) : isDefinitions ? (
         <DefinitionsPanel />
       ) : (
@@ -216,7 +221,9 @@ const DEFINITIONS: { title: string; rules: string[] }[] = [
     title: "Perfiles y accesos",
     rules: [
       "Super-admin: ve y administra todos los clientes y usuarios.",
-      "ADMIN: ve sólo los clientes a los que tiene acceso. Crea clientes (queda con acceso) y, en «Usuarios», crea usuarios y les da acceso a SUS clientes.",
+      "ADMIN: ve sólo los clientes a los que tiene acceso. Crea clientes (queda con acceso) y, en «Usuarios», crea usuarios (Consultor / Cliente) y les da acceso a SUS clientes.",
+      "Los ADMIN los crea sólo el super-admin, desde Configuración → «Administradores». Un ADMIN nuevo arranca sin clientes y se da de alta los suyos al ingresar.",
+      "Cada usuario puede cambiar su nombre y su contraseña desde «Mi perfil» (clic en su nombre, abajo en el menú lateral).",
       "CONSULTANT: acceso total a las secciones, pero sólo de los clientes asignados. No crea clientes ni usuarios.",
       "Cliente (CLIENT): sólo VE Inicio, Tareas, Backlog, Sprints, Tracking y Horas, y únicamente de SU cliente.",
       "ADMIN / CONSULTANT eligen qué cliente ver con el filtro «Cliente» del menú lateral (sólo aparecen los suyos); todas las secciones muestran ese cliente.",

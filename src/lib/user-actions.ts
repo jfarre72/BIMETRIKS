@@ -78,20 +78,29 @@ const createSchema = z.object({
   password: z.string().min(8, "La contraseña debe tener al menos 8 caracteres"),
   fullName: z.string().trim().max(120).optional(),
   role: z.enum(["ADMIN", "CONSULTANT", "CLIENT"]),
-  clientIds: z.array(z.string().uuid()).min(1, "Elegí al menos un cliente"),
+  clientIds: z.array(z.string().uuid()),
 });
 
 /**
- * ADMIN: crea un usuario (ADMIN / CONSULTANT / CLIENT) y lo asigna a clientes
- * que él administra. CLIENT: exactamente un cliente (sólo verá ése).
+ * ADMIN: crea un usuario CONSULTANT / CLIENT y lo asigna a clientes que él
+ * administra. CLIENT: exactamente un cliente (sólo verá ése).
+ * Super-admin: además crea ADMIN, que pueden arrancar sin clientes (se dan de
+ * alta los suyos al ingresar).
  */
 export async function createPortalUser(payload: z.input<typeof createSchema>): Promise<UserActionResult> {
-  if (!(await requireAdmin())) return NO_PERMISSION;
+  const caller = await requireAdmin();
+  if (!caller) return NO_PERMISSION;
   const parsed = createSchema.safeParse(payload);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   const { username, password, role, clientIds } = parsed.data;
   const fullName = parsed.data.fullName || username;
 
+  if (role === "ADMIN" && !caller.is_super_admin) {
+    return { ok: false, error: "Sólo el super-admin puede crear administradores." };
+  }
+  if (role !== "ADMIN" && clientIds.length === 0) {
+    return { ok: false, error: "Elegí al menos un cliente" };
+  }
   if (role === "CLIENT" && clientIds.length !== 1) {
     return { ok: false, error: "Un usuario CLIENT se asigna a un único cliente." };
   }
@@ -132,7 +141,7 @@ export async function createPortalUser(payload: z.input<typeof createSchema>): P
     return { ok: false, error: `No se pudo crear el perfil: ${profileError.message}` };
   }
 
-  if (role !== "CLIENT") {
+  if (role !== "CLIENT" && clientIds.length > 0) {
     const { error: memberError } = await admin
       .from("client_members")
       .insert(clientIds.map((client_id) => ({ client_id, user_id: userId })));
@@ -167,26 +176,38 @@ async function loadManageableUser(userId: string, caller: CurrentProfile) {
 }
 
 /**
- * ADMIN: define a qué clientes (de los que administra) tiene acceso un
- * usuario. No toca los clientes que el ADMIN no administra.
+ * ADMIN: edita un usuario de sus clientes: nombre y a qué clientes (de los que
+ * administra) tiene acceso. No toca los clientes que el ADMIN no administra.
  */
-export async function setUserClients(userId: string, clientIds: string[]): Promise<UserActionResult> {
+export async function updatePortalUser(
+  userId: string,
+  payload: { fullName: string; clientIds: string[] }
+): Promise<UserActionResult> {
   const caller = await requireAdmin();
   if (!caller) return NO_PERMISSION;
   const target = await loadManageableUser(userId, caller);
   if (!target) return NO_PERMISSION;
+  const fullName = payload.fullName?.trim();
+  if (!fullName) return { ok: false, error: "El nombre es obligatorio" };
+  if (fullName.length > 120) return { ok: false, error: "El nombre es demasiado largo" };
   const managed = await managedClientIds();
+  const clientIds = payload.clientIds ?? [];
   const wanted = new Set(clientIds.filter((id) => managed.has(id)));
-
   if (target.role === "CLIENT") {
     if (wanted.size !== 1) return { ok: false, error: "Un usuario CLIENT se asigna a un único cliente." };
     if (target.client_id && !managed.has(target.client_id)) return NO_PERMISSION;
-    let admin;
-    try {
-      admin = createAdminClient();
-    } catch (e) {
-      return { ok: false, error: (e as Error).message };
-    }
+  }
+
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+  const { error: nameError } = await admin.from("profiles").update({ full_name: fullName }).eq("id", userId);
+  if (nameError) return { ok: false, error: nameError.message };
+
+  if (target.role === "CLIENT") {
     const { error } = await admin.from("profiles").update({ client_id: [...wanted][0] }).eq("id", userId);
     if (error) return { ok: false, error: error.message };
   } else {
@@ -224,6 +245,42 @@ export async function resetUserPassword(userId: string, password: string): Promi
     return { ok: false, error: (e as Error).message };
   }
   const { error } = await admin.auth.admin.updateUserById(userId, { password });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Mi perfil (cualquier usuario sobre sí mismo)
+// ---------------------------------------------------------------------------
+
+/** Cambia el nombre visible del usuario actual. */
+export async function updateMyProfile(payload: { fullName: string }): Promise<UserActionResult> {
+  const profile = await getCurrentProfile();
+  if (!profile) return { ok: false, error: "Sesión expirada" };
+  const fullName = payload.fullName?.trim();
+  if (!fullName) return { ok: false, error: "El nombre es obligatorio" };
+  if (fullName.length > 120) return { ok: false, error: "El nombre es demasiado largo" };
+  const supabase = createClient();
+  const { error } = await supabase.from("profiles").update({ full_name: fullName }).eq("id", profile.id);
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/** Cambia la contraseña del usuario actual (pide la actual para confirmar). */
+export async function changeMyPassword(payload: { current: string; next: string }): Promise<UserActionResult> {
+  const profile = await getCurrentProfile();
+  if (!profile) return { ok: false, error: "Sesión expirada" };
+  if (!payload.next || payload.next.length < 8) {
+    return { ok: false, error: "La contraseña nueva debe tener al menos 8 caracteres" };
+  }
+  const supabase = createClient();
+  const { error: authError } = await supabase.auth.signInWithPassword({
+    email: usernameToEmail(profile.username),
+    password: payload.current ?? "",
+  });
+  if (authError) return { ok: false, error: "La contraseña actual no es correcta" };
+  const { error } = await supabase.auth.updateUser({ password: payload.next });
   if (error) return { ok: false, error: error.message };
   return { ok: true };
 }

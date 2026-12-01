@@ -16,7 +16,23 @@ import { RequirementHours } from "./requirement-hours";
 
 export const dynamic = "force-dynamic";
 
-export default async function RequirementDetailPage({ params }: { params: { id: string } }) {
+/** Pantalla desde la que se abrió la ficha (?from=…), para el «Volver». */
+function backTarget(from: string | undefined): { href: string; label: string } {
+  if (from === "backlog") return { href: "/backlog", label: "Volver al Backlog" };
+  if (from === "sprints") return { href: "/sprints", label: "Volver a Sprints" };
+  const sprint = from?.match(/^sprint-([0-9a-f-]{36})$/i);
+  if (sprint) return { href: `/sprints/${sprint[1]}`, label: "Volver al Sprint" };
+  return { href: "/tracking", label: "Volver a Tracking" };
+}
+
+export default async function RequirementDetailPage({
+  params,
+  searchParams,
+}: {
+  params: { id: string };
+  searchParams: { from?: string };
+}) {
+  const back = backTarget(searchParams.from);
   const requirement = await getRequirement(params.id);
   if (!requirement) notFound();
   const [notes, attachments, catalogs, checklist, profile, clientName, timeEntries] = await Promise.all([
@@ -54,8 +70,8 @@ export default async function RequirementDetailPage({ params }: { params: { id: 
 
   return (
     <div>
-      <Link href="/tracking" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
-        <ArrowLeft size={15} /> Volver a Tracking
+      <Link href={back.href} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+        <ArrowLeft size={15} /> {back.label}
       </Link>
 
       <PageHeader
